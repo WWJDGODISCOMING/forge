@@ -58,6 +58,7 @@ phone_help() {
   elif grep -qiE 'not been trusted|is not trusted|Trust This Computer|not paired|pairing (is required|failed)' "$STEP"; then stop "$1" "Plug the iPhone in, unlock it and tap Trust when it asks."
   elif grep -qiE 'no space left|not enough (free )?space|insufficient (free )?storage' "$STEP"; then stop "$1" "The iPhone is full. Free up some space in iPhone Settings → General → iPhone Storage."
   elif grep -qiE 'Could not connect to the device|device is not connected|Unable to connect to device|connection to the device timed out' "$STEP"; then stop "$1" "Plug the iPhone into the Mac with its cable, unlock it, and wait a few seconds."
+  elif grep -qiE 'Failed to prepare the device for development|Failed to mount DDI|developer disk image could not be mounted|Failed to find a DDI|Making the device ready for development|Preparing your iPhone|not ready for development|could not locate device support files|enable DDI services' "$STEP"; then stop "$1" "Xcode is still getting your new iPhone ready. Keep it plugged in and unlocked, wait a few minutes (Xcode → Window → Devices and Simulators shows progress), then try again."
   else stop "$1" "Make sure the iPhone is plugged in and unlocked." "The details are in refresh-forge.log (in the Forge folder)."
   fi
 }
@@ -130,11 +131,16 @@ xcrun devicectl list devices --json-output "$DEVICES" >> "$LOG" 2>&1
 UDID_NAME="$(node -e '
 const fs = require("fs");
 let d = []; try { d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).result.devices || []; } catch (e) {}
-const phones = d.filter((x) => (x.hardwareProperties || {}).deviceType === "iPhone" && (x.hardwareProperties || {}).reality === "physical");
-const state = (x) => (x.connectionProperties || {}).tunnelState;
-const paired = phones.filter((x) => (x.connectionProperties || {}).pairingState === "paired");
-const pick = paired.find((x) => state(x) === "connected") || paired.find((x) => state(x) !== "unavailable");
-if (pick) console.log(pick.hardwareProperties.udid + "\t" + ((pick.deviceProperties || {}).name || "your iPhone"));
+const hp = (x) => x.hardwareProperties || {};
+const cp = (x) => x.connectionProperties || {};
+// A brand-new phone can be missing reality/marketingName until Xcode finishes reading it.
+// Treat it as real when it is an iPhone, not a simulator, and not the same-machine transport simulators use.
+const phones = d.filter((x) => hp(x).deviceType === "iPhone" && hp(x).reality !== "simulated" && cp(x).transportType !== "sameMachine");
+const state = (x) => cp(x).tunnelState;
+const paired = phones.filter((x) => cp(x).pairingState === "paired");
+const pick = paired.find((x) => state(x) === "connected") || paired.find((x) => cp(x).transportType === "wired") || paired.find((x) => state(x) !== "unavailable");
+const id = pick && (hp(pick).udid || pick.identifier);
+if (id) console.log(id + "\t" + ((pick.deviceProperties || {}).name || "your iPhone"));
 ' "$DEVICES" 2> /dev/null)"
 rm -f "$DEVICES"
 if [ -z "$UDID_NAME" ]; then
@@ -157,7 +163,7 @@ build_app() {
 build_failed() {
   if grep -qE 'No Account for Team|Signing for "(App|ForgeLiveActivity)" requires a development team|No profiles for '"'$BUNDLE_ID" "$STEP"; then
     stop "Xcode isn’t signed in to your Apple ID." "Open Xcode → Settings → Accounts, sign in with your Apple ID, close Xcode, then try again."
-  elif grep -qiE 'The device is locked|passcode protected|Developer Mode is disabled|Could not connect to the device' "$STEP"; then phone_help "The Mac couldn’t reach your iPhone."
+  elif grep -qiE 'The device is locked|passcode protected|Developer Mode is disabled|Could not connect to the device|Failed to prepare the device for development|Failed to mount DDI|developer disk image could not be mounted|Failed to find a DDI|Making the device ready for development|Preparing your iPhone|not ready for development|could not locate device support files|enable DDI services' "$STEP"; then phone_help "The Mac couldn’t reach your iPhone."
   elif grep -qiE '10 App IDs|App ID limit|maximum number of (registered )?App IDs' "$STEP"; then
     stop "Apple’s free-account limit was reached (10 new app IDs per 7 days)." "Wait a few days and try again."
   else

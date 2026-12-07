@@ -85,6 +85,7 @@ import './v0157.test.js';
 import './v0158.test.js';
 import './v01510.test.js';
 import './v01511.test.js';
+import './refresh-forge.test.js';
 import './v01512.test.js';
 import './v01519.test.js';
 import './v01520.test.js';
